@@ -145,6 +145,26 @@ public partial class NotchWindow
         }
         _coord.Settings.LayoutMode = NotchLayoutMode.Notch;
 
+        // --- Black Liquid Glass theme preview over backdrop ---
+        var prevTheme = _coord.Settings.Theme;
+        _coord.Settings.Theme = RippleThemePreset.BlackLiquidGlass;
+        _coord.SelectModuleByUser("music");
+        RebuildModuleTabRail();
+        DrainEventBus();
+        sm.Collapse();
+        Pump(150);
+        await ShotAsync("black_liquid_glass_rest");
+
+        sm.HandleTrigger(NotchInteractionTrigger.PinToggle);
+        _contentDirty = true;
+        _lastContentRefresh = DateTimeOffset.MinValue;
+        Pump(150);
+        await ShotAsync("black_liquid_glass_expanded");
+        sm.HandleTrigger(NotchInteractionTrigger.PinToggle);
+        sm.Collapse();
+        _coord.Settings.Theme = prevTheme;
+        RebuildModuleTabRail();
+
         // --- Companion windows ---
         var settings = new SettingsWindow(_coord, () => { }, () => { });
         settings.Show();

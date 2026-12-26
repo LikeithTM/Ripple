@@ -349,10 +349,10 @@ public sealed class RippleCoordinator : IDisposable
                 reduced ? SpringConfig.ReducedMotion : Settings.BuildCollapseSpring()),
 
             NotchState.Dodging => (
-                restW * 0.72,
-                5.0,
-                3.0,
-                -2.0,
+                restW * 0.60,
+                0.0,
+                2.0,
+                -16.0,
                 0.0,
                 0.0,
                 12.0,
@@ -422,7 +422,7 @@ public sealed class RippleCoordinator : IDisposable
 
     private ModuleGlanceState _glanceCache = new(false);
     private long _glanceAt;
-    private (RippleThemePreset Theme, string Accent, WpfColor Art, bool Has)? _themeKey;
+    private (RippleThemePreset Theme, string Accent, WpfColor Art, bool Has, double GlassTransparency)? _themeKey;
     private (WpfBrush, WpfBrush, WpfColor) _themeCache;
 
     public void RecordFrameTime(double ms)
@@ -433,7 +433,7 @@ public sealed class RippleCoordinator : IDisposable
 
     public (WpfBrush ShellBrush, WpfBrush BorderBrush, WpfColor GlowColor) ResolveThemeColors()
     {
-        var key = (Settings.Theme, Settings.AccentHex, Media.Snapshot.PrimaryColor, Media.Snapshot.HasSession);
+        var key = (Settings.Theme, Settings.AccentHex, Media.Snapshot.PrimaryColor, Media.Snapshot.HasSession, Settings.GlassTransparency);
         if (_themeKey is { } k && k == key) return _themeCache;
         _themeKey = key;
         _themeCache = BuildThemeColors();
@@ -456,12 +456,40 @@ public sealed class RippleCoordinator : IDisposable
             accent = Media.Snapshot.PrimaryColor;
         }
 
+        var glassOpacity = 1.0 - Math.Clamp(Settings.GlassTransparency, 0.0, 0.85);
+        var lgA = (byte)Math.Clamp(Math.Round(255 * Math.Min(1.0, glassOpacity * 1.15)), 32, 255);
+        var topA = (byte)Math.Clamp(Math.Round(255 * Math.Min(1.0, glassOpacity * 1.09)), 28, 255);
+        var midA = (byte)Math.Clamp(Math.Round(255 * (glassOpacity * 0.92)), 20, 255);
+        var botA = (byte)Math.Clamp(Math.Round(255 * Math.Min(1.0, glassOpacity * 1.15)), 34, 255);
+
         return Settings.Theme switch
         {
             RippleThemePreset.LiquidGlass => (
-                new WpfSolidColorBrush(WpfColor.FromArgb(228, 16, 18, 26)),
+                new WpfSolidColorBrush(WpfColor.FromArgb(lgA, 16, 18, 26)),
                 new WpfSolidColorBrush(WpfColor.FromArgb(95, 255, 255, 255)),
                 accent),
+            RippleThemePreset.BlackLiquidGlass => (
+                new WpfLinearGradientBrush(
+                    new GradientStopCollection
+                    {
+                        new(WpfColor.FromArgb(topA, 6, 7, 10), 0.00),
+                        new(WpfColor.FromArgb(midA, 4, 5, 8), 0.45),
+                        new(WpfColor.FromArgb(botA, 3, 4, 7), 1.00)
+                    },
+                    new System.Windows.Point(0, 0),
+                    new System.Windows.Point(0, 1)),
+                new WpfLinearGradientBrush(
+                    new GradientStopCollection
+                    {
+                        new(WpfColor.FromArgb(125, 255, 255, 255), 0.00),
+                        new(WpfColor.FromArgb(48, 220, 234, 255), 0.26),
+                        new(WpfColor.FromArgb(26, 255, 255, 255), 0.60),
+                        new(WpfColor.FromArgb(58, 210, 228, 255), 0.85),
+                        new(WpfColor.FromArgb(96, 255, 255, 255), 1.00)
+                    },
+                    new System.Windows.Point(0, 0),
+                    new System.Windows.Point(1, 1)),
+                WpfColor.FromRgb(205, 220, 245)),
             RippleThemePreset.AdaptiveArt => (
                 new WpfLinearGradientBrush(
                     WpfColor.FromArgb(248, (byte)(accent.R * 0.16), (byte)(accent.G * 0.16), (byte)(accent.B * 0.22)),

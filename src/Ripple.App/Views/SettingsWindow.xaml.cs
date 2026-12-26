@@ -40,6 +40,7 @@ public partial class SettingsWindow : Window
         CmbLayout.SelectedIndex = (int)s.LayoutMode;
         CmbAnchor.SelectedIndex = s.DockEdge == NotchDockEdge.Bottom ? 3 : (int)s.HorizontalAnchor;
         CmbTheme.SelectedIndex = (int)s.Theme;
+        SldGlassTransparency.Value = Math.Clamp(s.GlassTransparency, 0.0, 0.85) * 100.0;
 
         SldRestWidth.Value = s.RestWidth;
         SldRestHeight.Value = s.RestHeight;
@@ -92,6 +93,7 @@ public partial class SettingsWindow : Window
             s.HorizontalAnchor = (NotchHorizontalAnchor)Math.Clamp(CmbAnchor.SelectedIndex, 0, 2);
         }
         s.Theme = (RippleThemePreset)Math.Max(0, CmbTheme.SelectedIndex);
+        s.GlassTransparency = Math.Clamp(SldGlassTransparency.Value / 100.0, 0.0, 0.85);
 
         s.RestWidth = SldRestWidth.Value;
         s.RestHeight = SldRestHeight.Value;
@@ -116,6 +118,7 @@ public partial class SettingsWindow : Window
 
     private void UpdateSliderLabels()
     {
+        LblGlassTransparency.Text = $"{SldGlassTransparency.Value:F0}%";
         LblRestWidth.Text = $"{SldRestWidth.Value:F0}";
         LblRestHeight.Text = $"{SldRestHeight.Value:F0}";
         LblEarRadius.Text = $"{SldEarRadius.Value:F0}";

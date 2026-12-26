@@ -52,17 +52,19 @@ public sealed class NotchStateMachine
         }
 
         if (IsCollisionBlocking && Timing.CollisionDodgeEnabled &&
-            CurrentState is NotchState.Rest or NotchState.Peek or NotchState.Dodging)
+            CurrentState is NotchState.Rest or NotchState.Peek or NotchState.Activity or NotchState.Dodging)
         {
             _hoverEnterStartedAt = null;
             _hoverLeaveStartedAt = null;
+            _dodgeResumeAt = null;
             TransitionTo(NotchState.Dodging);
             return;
         }
 
-        if (CurrentState == NotchState.Dodging && !IsCollisionBlocking)
+        if (CurrentState == NotchState.Dodging && !IsCollisionBlocking &&
+            (_dodgeResumeAt is null || now >= _dodgeResumeAt.Value))
         {
-            TransitionTo(NotchState.Rest);
+            CollapseToAppropriateIdleState(now);
         }
 
         if (CurrentState == NotchState.Pinned)
@@ -87,13 +89,6 @@ public sealed class NotchStateMachine
                 {
                     TransitionTo(NotchState.Expanded);
                 }
-                return;
-            }
-
-            // Expand immediately if already in Activity capsule and user moves into it
-            if (CurrentState == NotchState.Activity)
-            {
-                TransitionTo(NotchState.Expanded);
                 return;
             }
 
@@ -175,7 +170,7 @@ public sealed class NotchStateMachine
         }
 
         if (IsPointerOver &&
-            CurrentState is NotchState.Rest or NotchState.Peek &&
+            CurrentState is NotchState.Rest or NotchState.Peek or NotchState.Activity &&
             _hoverEnterStartedAt is { } enteredAt &&
             (now - enteredAt).TotalMilliseconds >= Math.Clamp(Timing.HoverIntentDelayMs, 0, 400))
         {
@@ -271,8 +266,8 @@ public sealed class NotchStateMachine
         var ttl = durationMs ?? Timing.DefaultActivityDurationMs;
         _activityExpiresAt = ttl > 0 ? _clock.UtcNow.AddMilliseconds(ttl) : null;
 
-        // Don't interrupt user if already actively browsing expanded or pinned panel
-        if (CurrentState is NotchState.Rest or NotchState.Peek or NotchState.Activity or NotchState.Dodging)
+        // Don't interrupt user if already actively browsing expanded, pinned, or dodging behind the island
+        if (CurrentState is NotchState.Rest or NotchState.Peek or NotchState.Activity)
         {
             TransitionTo(NotchState.Activity);
         }
@@ -312,14 +307,14 @@ public sealed class NotchStateMachine
             return;
         }
 
-        if (cursorThreatensUnderlyingControls && CurrentState is NotchState.Rest or NotchState.Peek)
+        if (cursorThreatensUnderlyingControls && CurrentState is NotchState.Rest or NotchState.Peek or NotchState.Activity)
         {
             _dodgeResumeAt = null;
             TransitionTo(NotchState.Dodging);
         }
         else if (!cursorThreatensUnderlyingControls && CurrentState == NotchState.Dodging)
         {
-            _dodgeResumeAt = _clock.UtcNow.AddMilliseconds(180);
+            _dodgeResumeAt ??= _clock.UtcNow.AddMilliseconds(180);
         }
     }
 

@@ -77,8 +77,15 @@
                             <ComboBoxItem Content="Adaptive Album Art"/>
                             <ComboBoxItem Content="Neon Aurora"/>
                             <ComboBoxItem Content="High Contrast"/>
+                            <ComboBoxItem Content="Black Liquid Glass"/>
                         </ComboBox>
                     </Grid>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,8,0,2" ToolTip="Adjusts translucency for Black Liquid Glass and Liquid Glass themes">
+                        <TextBlock Text="Glass Transparency (%)" Width="160" VerticalAlignment="Center"/>
+                        <Slider x:Name="SldGlassTransparency" Width="220" Minimum="0" Maximum="85" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnLiveSliderChanged"/>
+                        <TextBlock x:Name="LblGlassTransparency" Width="50" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
 
                     <StackPanel Orientation="Horizontal" Margin="0,8,0,2">
                         <TextBlock Text="Rest Width (px)" Width="160"/>

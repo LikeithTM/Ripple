@@ -75,17 +75,21 @@ public sealed class ServicesAndSoakTests
         {
             var path = Path.Combine(tempDir, "settings.json");
             var store = new SettingsStore(path);
-            var settings = new RippleSettings { RestWidth = 222, AccentHex = "#22D3EE" };
+            var settings = new RippleSettings { RestWidth = 222, AccentHex = "#22D3EE", Theme = RippleThemePreset.BlackLiquidGlass, GlassTransparency = 0.65 };
             store.Save(settings);
 
             var loaded = store.Load();
             Assert.Equal(222, loaded.RestWidth);
             Assert.Equal("#22D3EE", loaded.AccentHex);
+            Assert.Equal(RippleThemePreset.BlackLiquidGlass, loaded.Theme);
+            Assert.Equal(0.65, loaded.GlassTransparency, precision: 2);
 
             var exportPath = Path.Combine(tempDir, "bundle.json");
             store.ExportBundle(loaded, exportPath);
             var imported = store.ImportBundle(exportPath);
             Assert.Equal(222, imported.RestWidth);
+            Assert.Equal(RippleThemePreset.BlackLiquidGlass, imported.Theme);
+            Assert.Equal(0.65, imported.GlassTransparency, precision: 2);
         }
         finally
         {

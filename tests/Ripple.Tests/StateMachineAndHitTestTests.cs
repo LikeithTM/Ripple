@@ -104,4 +104,101 @@ public sealed class StateMachineAndHitTestTests
         sm.Tick();
         Assert.Equal(NotchState.Rest, sm.CurrentState);
     }
+
+    [Fact]
+    public void DirectionalDodge_DodgesOnSideAndTopApproach_AndStaysDodgedOverContent()
+    {
+        var pill = new Rect2D(186, 10, 188, 32);
+
+        // Left side approach triggers dodge and stays dodged while crossing behind the island
+        var leftTracker = new DirectionalDodgeTracker();
+        Assert.True(leftTracker.Update(new Point2D(170, 24), pill, isFloatingIsland: true, isOpenOrPinned: false, dodgeEnabled: true));
+        Assert.True(leftTracker.Update(new Point2D(260, 24), pill, isFloatingIsland: true, isOpenOrPinned: false, dodgeEnabled: true));
+        Assert.False(leftTracker.CanPeekFromBelow(new Point2D(260, 24), pill, dodgeEnabled: true));
+        // Releases once cursor leaves the behind-island area
+        Assert.False(leftTracker.Update(new Point2D(260, 90), pill, isFloatingIsland: true, isOpenOrPinned: false, dodgeEnabled: true));
+
+        // Right side approach triggers dodge
+        var rightTracker = new DirectionalDodgeTracker();
+        Assert.True(rightTracker.Update(new Point2D(390, 26), pill, isFloatingIsland: false, isOpenOrPinned: false, dodgeEnabled: true));
+        Assert.True(rightTracker.Update(new Point2D(300, 26), pill, isFloatingIsland: false, isOpenOrPinned: false, dodgeEnabled: true));
+
+        // Top approach triggers dodge in Floating Island mode
+        var topTracker = new DirectionalDodgeTracker();
+        Assert.True(topTracker.Update(new Point2D(280, 4), pill, isFloatingIsland: true, isOpenOrPinned: false, dodgeEnabled: true));
+        Assert.True(topTracker.Update(new Point2D(280, 24), pill, isFloatingIsland: true, isOpenOrPinned: false, dodgeEnabled: true));
+        Assert.False(topTracker.Update(new Point2D(280, 100), pill, isFloatingIsland: true, isOpenOrPinned: false, dodgeEnabled: true));
+    }
+
+    [Fact]
+    public void DirectionalDodge_OpensNormallyOnlyWhenApproachingFromBelow()
+    {
+        var pill = new Rect2D(186, 10, 188, 32);
+        var tracker = new DirectionalDodgeTracker();
+
+        // Start below the island, then move upward across the bottom edge
+        Assert.False(tracker.Update(new Point2D(280, 90), pill, isFloatingIsland: true, isOpenOrPinned: false, dodgeEnabled: true));
+        Assert.True(tracker.CanPeekFromBelow(new Point2D(280, 60), pill, dodgeEnabled: true));
+        Assert.False(tracker.Update(new Point2D(280, 26), pill, isFloatingIsland: true, isOpenOrPinned: false, dodgeEnabled: true));
+        Assert.False(tracker.Update(new Point2D(280, 18), pill, isFloatingIsland: true, isOpenOrPinned: false, dodgeEnabled: true));
+
+        // Diagonal upward entry from below also opens normally
+        var diagTracker = new DirectionalDodgeTracker();
+        Assert.False(diagTracker.Update(new Point2D(220, 80), pill, isFloatingIsland: true, isOpenOrPinned: false, dodgeEnabled: true));
+        Assert.False(diagTracker.Update(new Point2D(250, 30), pill, isFloatingIsland: true, isOpenOrPinned: false, dodgeEnabled: true));
+
+        // Slow step-by-step upward approach through the 2 px bottom padding zone must never dodge and must expand cleanly
+        var clock = new FakeClock();
+        var sm = new NotchStateMachine(new NotchStateTimingConfig(HoverIntentDelayMs: 80, CollapseGraceDelayMs: 250), clock);
+        var slowTracker = new DirectionalDodgeTracker();
+        double[] ys = [60, 45, 43.5, 42.5, 41, 28, 14];
+        foreach (var y in ys)
+        {
+            var pt = new Point2D(280, y);
+            var dodge = slowTracker.Update(pt, pill, isFloatingIsland: true, isOpenOrPinned: false, dodgeEnabled: true);
+            Assert.False(dodge);
+            sm.SetCollisionState(dodge);
+            var hit = pill.Contains(pt, padding: 2.0);
+            sm.UpdatePointer(hit, slowTracker.CanPeekFromBelow(pt, pill, dodgeEnabled: true), pt);
+        }
+
+        clock.AdvanceMs(90);
+        sm.Tick();
+        Assert.Equal(NotchState.Expanded, sm.CurrentState);
+    }
+
+    [Fact]
+    public void LiveActivity_ExpandsNormallyWithIntentDelayAndPillBounds()
+    {
+        var clock = new FakeClock();
+        var sm = new NotchStateMachine(new NotchStateTimingConfig(HoverIntentDelayMs: 80, CollapseGraceDelayMs: 250), clock);
+        var rest = new Rect2D(186, 10, 188, 32);
+        var capsule = new Rect2D(130, 10, 300, 50);
+        var expanded = new Rect2D(46, 10, 468, 240);
+
+        sm.ShowLiveActivity("notif-1", durationMs: 4000);
+        Assert.Equal(NotchState.Activity, sm.CurrentState);
+
+        // Cursor inside expanded panel bounds, but outside the visible notification capsule -> must NOT expand
+        var outsidePt = new Point2D(280, 120);
+        var hitOutside = SafeCorridorHitTester.IsInsideInteractiveZone(outsidePt, rest, capsule, expanded, isOpenOrOpening: false);
+        Assert.False(hitOutside);
+        sm.UpdatePointer(hitOutside, isInsideProximityHalo: false, outsidePt);
+        Assert.Equal(NotchState.Activity, sm.CurrentState);
+
+        // Entering the notification capsule obeys HoverIntentDelayMs (does not snap open instantly)
+        var insidePt = new Point2D(280, 35);
+        var hitInside = SafeCorridorHitTester.IsInsideInteractiveZone(insidePt, rest, capsule, expanded, isOpenOrOpening: false);
+        Assert.True(hitInside);
+        sm.UpdatePointer(hitInside, isInsideProximityHalo: true, insidePt);
+        Assert.Equal(NotchState.Activity, sm.CurrentState);
+
+        clock.AdvanceMs(50);
+        sm.UpdatePointer(hitInside, isInsideProximityHalo: true, insidePt);
+        Assert.Equal(NotchState.Activity, sm.CurrentState);
+
+        clock.AdvanceMs(40);
+        sm.UpdatePointer(hitInside, isInsideProximityHalo: true, insidePt);
+        Assert.Equal(NotchState.Expanded, sm.CurrentState);
+    }
 }

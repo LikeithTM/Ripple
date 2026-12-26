@@ -12,7 +12,8 @@ public enum RippleThemePreset
     LiquidGlass = 1,
     AdaptiveArt = 2,
     NeonAurora = 3,
-    HighContrast = 4
+    HighContrast = 4,
+    BlackLiquidGlass = 5
 }
 
 public sealed class RippleProfile
@@ -74,6 +75,7 @@ public sealed class RippleSettings
 
     // Appearance
     public RippleThemePreset Theme { get; set; } = RippleThemePreset.TrueBlackOled;
+    public double GlassTransparency { get; set; } = 0.38;
     public string AccentHex { get; set; } = "#6C8CFF";
     public string FontFamily { get; set; } = "Segoe UI Variable";
     public bool EnableGlowEdge { get; set; } = true;

@@ -66,6 +66,7 @@ public partial class NotchWindow : Window
     private Panel? _eqPanel;
     private System.Windows.Threading.DispatcherTimer? _idleTimer;
     private bool _renderHooked;
+    private readonly DirectionalDodgeTracker _dodgeTracker = new();
 
     private static readonly Dictionary<string, string> RailGlyphs = new()
     {
@@ -361,34 +362,36 @@ public partial class NotchWindow : Window
 
         var localPt = ScreenToLocalDip(cursor.X, cursor.Y);
         var (restRect, currentRect, expandedRect) = GetHitTestRects();
-        var isOpenOrOpening = _coord.StateMachine.CurrentState is NotchState.Expanded or NotchState.Pinned or NotchState.Activity;
+        var curState = _coord.StateMachine.CurrentState;
+        var isOpenOrPinned = curState is NotchState.Expanded or NotchState.Pinned;
+        var pillRect = curState == NotchState.Activity ? currentRect : restRect;
+        var isFloatingIsland = _coord.Settings.LayoutMode == NotchLayoutMode.FloatingIsland;
 
-        var insideHit = SafeCorridorHitTester.IsInsideInteractiveZone(
+        var shouldDodge = _dodgeTracker.Update(
+            localPt,
+            pillRect,
+            isFloatingIsland,
+            isOpenOrPinned,
+            _coord.Settings.CollisionAvoidance);
+
+        var insideHit = !shouldDodge && SafeCorridorHitTester.IsInsideInteractiveZone(
             localPt,
             restRect,
             currentRect,
             expandedRect,
-            isOpenOrOpening,
+            isOpenOrPinned,
             _coord.StateMachine.HoverEntryPoint);
 
         // While typing into a field inside the notch, never collapse underneath the user.
-        if (Keyboard.FocusedElement is System.Windows.Controls.TextBox && isOpenOrOpening)
+        if (Keyboard.FocusedElement is System.Windows.Controls.TextBox && isOpenOrPinned)
         {
             insideHit = true;
+            shouldDodge = false;
         }
 
-        var inProximity = SafeCorridorHitTester.IsInProximityHalo(localPt, restRect, _coord.Settings.ProximityRadiusPx);
+        var inProximity = _dodgeTracker.CanPeekFromBelow(localPt, pillRect, _coord.Settings.CollisionAvoidance) &&
+                          SafeCorridorHitTester.IsInProximityHalo(localPt, pillRect, _coord.Settings.ProximityRadiusPx);
 
-        // Collision avoidance only matters near the top edge, so skip the Win32 window queries elsewhere.
-        var shouldDodge = false;
-        if (_coord.Settings.CollisionAvoidance && localPt.Y < 80)
-        {
-            var restLeftScreen = LocalDipToScreenX(restRect.Left);
-            var restRightScreen = LocalDipToScreenX(restRect.Right);
-            var restBottomScreen = LocalDipToScreenY(restRect.Bottom);
-            shouldDodge = FullscreenAndCollisionService.ShouldDodgeUnderlyingTitleBar(
-                cursor, restLeftScreen, restRightScreen, restBottomScreen, _hwnd);
-        }
         _coord.StateMachine.SetCollisionState(shouldDodge);
 
         _coord.StateMachine.UpdatePointer(insideHit, inProximity, localPt, _coord.Settings.HoverToExpand);
@@ -412,6 +415,7 @@ public partial class NotchWindow : Window
         Shell.PeekGlowIntensity = m.PeekGlow.Value;
         Shell.PressScale = m.PressScale.Value;
         Shell.LayoutMode = _coord.Settings.LayoutMode;
+        Shell.Theme = _coord.Settings.Theme;
         Shell.ShellFill = shellBrush;
         Shell.ShellBorderBrush = borderBrush;
         Shell.GlowColor = glowColor;
@@ -419,11 +423,14 @@ public partial class NotchWindow : Window
         Shell.ShowAuroraEffect = _coord.Settings.EnableAuroraEffect;
         Shell.IsRestState = isRestish;
         Shell.RestProgressRing = ring;
+        Shell.Opacity = state is NotchState.Dodging or NotchState.HiddenFullscreen
+            ? Math.Clamp((m.Height.Value - 3.0) / 14.0, 0.0, 1.0)
+            : 1.0;
 
         var shellKey = (
             m.Width.Value, m.Height.Value, m.CornerRadius.Value + m.PressScale.Value * 1000.0, m.OffsetY.Value,
             m.PeekGlow.Value, (ring ?? -1.0) + _coord.Settings.EarRadius * 10.0,
-            (double)shellBrush.GetHashCode() + glowColor.GetHashCode() + (int)_coord.Settings.LayoutMode,
+            (double)shellBrush.GetHashCode() + glowColor.GetHashCode() + (int)_coord.Settings.LayoutMode + (int)_coord.Settings.Theme * 31 + _coord.Settings.GlassTransparency * 1000.0,
             (int)state);
         if (shellKey != _lastShellKey)
         {
@@ -817,6 +824,7 @@ public partial class NotchWindow : Window
     {
         _visualsDirty = true;
         _railKey = string.Empty;
+        RebuildModuleTabRail();
         Win32Interop.GetCursorPos(out var pt);
         var screen = FormsScreen.FromPoint(new System.Drawing.Point(pt.X, pt.Y));
         RepositionToMonitor(screen);
@@ -848,9 +856,15 @@ public partial class NotchWindow : Window
 
     private bool IsScreenPointInteractive(int screenX, int screenY)
     {
+        var curState = _coord.StateMachine.CurrentState;
+        if (curState is NotchState.Dodging or NotchState.HiddenFullscreen)
+        {
+            return false;
+        }
+
         var pt = ScreenToLocalDip(screenX, screenY);
         var (restRect, currentRect, expandedRect) = GetHitTestRects();
-        var isOpen = _coord.StateMachine.CurrentState is NotchState.Expanded or NotchState.Pinned or NotchState.Activity;
+        var isOpen = curState is NotchState.Expanded or NotchState.Pinned;
         return SafeCorridorHitTester.IsInsideInteractiveZone(
             pt,
             restRect,
@@ -863,8 +877,22 @@ public partial class NotchWindow : Window
     private (Rect2D RestRect, Rect2D CurrentRect, Rect2D ExpandedRect) GetHitTestRects()
     {
         var cx = Width * 0.5;
-        var rw = _coord.Settings.RestWidth + 32;
+        var rw = _coord.Settings.RestWidth;
         var rh = _coord.Settings.RestHeight;
+        if (_coord.Settings.LayoutMode == NotchLayoutMode.FullBar)
+        {
+            rw = Math.Max(rw, 640);
+            rh = Math.Max(rh, 34);
+        }
+        else
+        {
+            var glance = _coord.GetPrimaryGlanceIndicator();
+            if (glance.HasActiveIndicator)
+            {
+                rw += string.IsNullOrWhiteSpace(glance.StatusText) ? 38 : 132;
+            }
+        }
+
         var restY = _coord.Settings.LayoutMode == NotchLayoutMode.FloatingIsland ? 10.0 : 0.0;
         var rest = new Rect2D(cx - rw * 0.5, restY, rw, rh);
 
@@ -1070,6 +1098,32 @@ public partial class NotchWindow : Window
             profMenu.Items.Add(pi);
         }
         menu.Items.Add(profMenu);
+
+        var themeMenu = new MenuItem { Header = "Theme" };
+        (RippleThemePreset Preset, string Label)[] themes =
+        [
+            (RippleThemePreset.TrueBlackOled, "True Black OLED"),
+            (RippleThemePreset.LiquidGlass, "Liquid Glass"),
+            (RippleThemePreset.AdaptiveArt, "Adaptive Album Art"),
+            (RippleThemePreset.NeonAurora, "Neon Aurora"),
+            (RippleThemePreset.HighContrast, "High Contrast"),
+            (RippleThemePreset.BlackLiquidGlass, "Black Liquid Glass")
+        ];
+        foreach (var (preset, label) in themes)
+        {
+            var ti = new MenuItem { Header = label, IsChecked = _coord.Settings.Theme == preset };
+            ti.Click += (_, _) =>
+            {
+                _coord.Settings.Theme = preset;
+                _coord.SettingsStore.Save(_coord.Settings);
+                _visualsDirty = true;
+                _railKey = string.Empty;
+                RebuildModuleTabRail();
+                Shell.InvalidateShell();
+            };
+            themeMenu.Items.Add(ti);
+        }
+        menu.Items.Add(themeMenu);
 
         var settingsItem = new MenuItem { Header = "Settings..." };
         settingsItem.Click += (_, _) => _openSettings();
